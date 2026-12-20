@@ -1,0 +1,184 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Smart Energy Intelligence — Milestone 2</title>
+<style>body{max-width:1020px;margin:44px auto;padding:0 20px;font:16px/1.6 system-ui;color:#183044}
+table{border-collapse:collapse;font-size:.88rem;margin:1em 0}th,td{border-bottom:1px solid #ccd9e2;padding:7px 10px;text-align:left}
+th{background:#eef5f9}img{max-width:100%}h1,h2{line-height:1.2}code{background:#eef5f9}</style>
+<h1>Smart Energy Intelligence</h1>
+<p>Milestone 2 — Python Modeling and Evaluation<br>MHD Hazem Idilbi and Hadi Fakhouri · CMPS 262 · Fall 2026</p>
+<h2>1. Objective and data handoff</h2>
+<p>Can we identify stable groups of buildings from their electricity-use patterns and flag unusually high
+consumption relative to a building’s expected use? We use the cleaned 2016–2017 BDG2 sample exported
+by Milestone 1. The input contains 1,333,344 building-hour rows,
+76 buildings and 17 sites.
+Missing electricity is omitted from calculations. The R spike flag is retained for review.
+An annual profile requires 70% usable electricity, valid area, and enough information to compute the ratios.
+Annual coverage is provided in <a href="annual_coverage.csv">the coverage table</a>.</p>
+<h2>2. Building profile clustering</h2>
+<p>Each building contributes one row per year. Features describe normalized consumption level,
+relative variability, overnight use (00:00–05:59 versus 08:00–17:59), and weekend use.
+We log-transform mean hourly kWh/m² and use log(1 + coefficient of variation) to reduce the influence
+of large values. The 2016 mean and standard deviation set the scale for both years.
+Site and building usage are kept as context. The single mean is a reference for squared distance.
+K-means and Ward are compared for 2–6 clusters using silhouette and minimum cluster size.
+The selection rule is the highest 2016 silhouette among candidates with at least three buildings per cluster.</p>
+<table><thead><tr><th>Method</th><th>k</th><th>Smallest cluster</th><th>Silhouette</th><th>Mean squared distance</th></tr></thead><tbody><tr><td>Single mean</td><td>1</td><td>70</td><td>—</td><td>4</td></tr><tr><td>K-means</td><td>2</td><td>14</td><td>0.4659</td><td>2.53</td></tr><tr><td>K-means</td><td>3</td><td>1</td><td>0.4908</td><td>1.534</td></tr><tr><td>K-means</td><td>4</td><td>1</td><td>0.3209</td><td>1.081</td></tr><tr><td>K-means</td><td>5</td><td>1</td><td>0.3314</td><td>0.8772</td></tr><tr><td>K-means</td><td>6</td><td>1</td><td>0.3196</td><td>0.7257</td></tr><tr><td>Ward</td><td>2</td><td>15</td><td>0.4377</td><td>2.568</td></tr><tr><td>Ward</td><td>3</td><td>1</td><td>0.4631</td><td>1.573</td></tr><tr><td>Ward</td><td>4</td><td>1</td><td>0.3056</td><td>1.158</td></tr><tr><td>Ward</td><td>5</td><td>1</td><td>0.3299</td><td>0.8914</td></tr><tr><td>Ward</td><td>6</td><td>1</td><td>0.342</td><td>0.7338</td></tr></tbody></table>
+<p>K-means with 2 clusters was selected on 70 buildings.
+Its silhouette was 0.466. The table shows cluster centroids in interpretable units
+(back-transformed where applicable). Cluster 2 has the highest typical normalized consumption and cluster 2
+has the highest overnight-to-daytime ratio. These describe electricity behavior and can reflect building
+use or schedules. They do not establish inefficiency. The plot gives each building equal weight.</p>
+<table><thead><tr><th>Cluster</th><th>Buildings</th><th>Hourly kWh/m²</th><th>Coefficient of variation</th><th>Night/day</th><th>Weekend/weekday</th></tr></thead><tbody><tr><td>1</td><td>14</td><td>0.007437</td><td>0.6414</td><td>0.4481</td><td>0.5445</td></tr><tr><td>2</td><td>56</td><td>0.01882</td><td>0.2798</td><td>0.8799</td><td>0.8937</td></tr></tbody></table>
+<img src="cluster_profiles.png" alt="Weekday hourly electricity profiles by cluster">
+<p>For the 68 buildings with profiles in both years, 2017 profiles were assigned to the nearest
+2016 centroid in the original standardized feature space. 97.1% stayed in the same group.
+The adjusted Rand index was 0.869, which measures agreement in group membership after accounting
+for chance. Ward assignments in 2017 use this nearest-centroid extension.
+Transitions can reflect changes in operations, missing data, or a profile near a cluster boundary.</p>
+<table><thead><tr><th>2016 cluster</th><th>2017 cluster 1</th><th>2017 cluster 2</th></tr></thead><tbody><tr><td>1</td><td>13</td><td>1</td></tr><tr><td>2</td><td>1</td><td>53</td></tr></tbody></table>
+<p>We refit the selected algorithm with the same number of clusters, omitting one feature at a time.
+The adjusted Rand index compares each refit with the original 2016 grouping. The weekend-to-weekday
+ratio drives the strongest changes, so the two groups mainly describe differences in weekly schedules.</p>
+<table><thead><tr><th>Omitted feature</th><th>Adjusted Rand index</th></tr></thead><tbody><tr><td>log mean kWh/m²</td><td>0.8677</td></tr><tr><td>log relative variability</td><td>0.8173</td></tr><tr><td>night/day ratio</td><td>1</td></tr><tr><td>weekend/weekday ratio</td><td>-0.02079</td></tr></tbody></table>
+<h3>Proposal features and stability</h3>
+<p>We added peak load per square meter, peak-to-average use, typical peak hour,
+nighttime share, and deviation from a rolling baseline. The original
+log relative variability already measures the coefficient of variation.
+Typical peak hour is the hour with the highest median consumption.
+Sine and cosine keep nearby hours close across midnight.
+Nighttime share uses 00:00–05:59. Rolling deviation averages the absolute
+difference from the prior 24-hour mean, scaled by mean consumption.
+Each window requires at least 18 observations.</p>
+<table><thead><tr><th>Feature set</th><th>Silhouette</th><th>Smallest cluster</th><th>2017 ARI</th><th>2017 agreement</th></tr></thead><tbody><tr><td>Core features</td><td>0.4659</td><td>14</td><td>0.8693</td><td>0.9706</td></tr><tr><td>Core + proposed features</td><td>0.3388</td><td>13</td><td>0.9328</td><td>0.9853</td></tr></tbody></table>
+<p>Both feature sets use the same buildings and cluster count. Each scaler is
+fitted on 2016. Silhouette is descriptive within each feature space because
+adding variables changes distances. The 2017 agreement and adjusted Rand index
+show how much each grouping transfers to the following year. The expanded
+set improved agreement by one building (67 of 68 versus 66 of 68), while
+its own-space silhouette was lower. We retain the four-feature fit for the
+main analysis because it is simpler to interpret and the temporal gain
+from the expanded set was small in this cohort.</p>
+<p>We resampled 2016 buildings with replacement 100 times, refitted scaling and
+K-means, and compared assignments for buildings left out of each resample.
+We evaluated 100 replicates containing at least two reference
+clusters among the left-out buildings. Median adjusted Rand index was
+0.829, with a 10th percentile of 0.000.
+The low tail shows that some resamples produce substantially different groups
+even though membership transfers well across years for the original cohort.</p>
+<img src="cluster_elbow.png" alt="K-means elbow plot">
+<table><thead><tr><th>k</th><th>Mean squared distance</th></tr></thead><tbody><tr><td>1</td><td>4</td></tr><tr><td>2</td><td>2.53</td></tr><tr><td>3</td><td>1.534</td></tr><tr><td>4</td><td>1.081</td></tr><tr><td>5</td><td>0.8772</td></tr><tr><td>6</td><td>0.7257</td></tr></tbody></table>
+<p>The elbow shows the trade-off between fit and cluster count. Adding a third
+cluster improves the fit, but the 2016 comparison shows that it isolates a
+single building. We combine the elbow with silhouette and minimum cluster size.</p>
+<h3>Building type by cluster</h3>
+<table><thead><tr><th>Building use</th><th>Cluster 1</th><th>Cluster 2</th></tr></thead><tbody><tr><td>Education</td><td>9 (64.3%)</td><td>24 (42.9%)</td></tr><tr><td>Entertainment/public assembly</td><td>0 (0.0%)</td><td>6 (10.7%)</td></tr><tr><td>Healthcare</td><td>1 (7.1%)</td><td>4 (7.1%)</td></tr><tr><td>Lodging/residential</td><td>0 (0.0%)</td><td>5 (8.9%)</td></tr><tr><td>Office</td><td>4 (28.6%)</td><td>11 (19.6%)</td></tr><tr><td>Public services</td><td>0 (0.0%)</td><td>4 (7.1%)</td></tr><tr><td>Utility</td><td>0 (0.0%)</td><td>1 (1.8%)</td></tr><tr><td>Warehouse/storage</td><td>0 (0.0%)</td><td>1 (1.8%)</td></tr></tbody></table>
+<img src="cluster_building_types.png" alt="Building-use composition by cluster">
+<p>Education and office buildings appear in both groups and make up a larger
+share of the smaller cluster. The groups describe consumption patterns within
+this sample. The building types were used to interpret the groups afterward.
+Small category counts and shared sites limit inference beyond this sample.</p>
+<h2>3. Expected consumption and unusually high hours</h2>
+<p>For each building we fit two predictors on January–September 2016. The baseline predicts the
+building median. The contextual model fits ridge regression on log(1 + kWh), using cyclical clock-hour
+terms, weekend interactions and heating/cooling terms around 18°C. Missing temperature uses the training
+median with a missingness indicator. A fixed ridge penalty of 1 stabilizes the fit.
+October–December 2016 residuals set a building-specific upper threshold at the 99th percentile for each model.
+An hour is flagged when observed kWh minus predicted kWh exceeds that threshold.</p>
+<p>2017 evaluation covers 74 buildings and 620,752 usable hours.
+We use mean absolute error per m² and summarize each building equally. The contextual model
+improved MAE in 59 buildings. Between these two predictors, the preferred model under the majority-of-buildings criterion
+is the <strong>contextual model</strong>. This retrospective comparison uses 2017 outcomes to identify the preferred
+predictor; an additional period would be needed to independently evaluate that choice.</p>
+<table><thead><tr><th>Median across buildings</th><th>Median baseline</th><th>Contextual model</th></tr></thead><tbody><tr><td>MAE (kWh/m²)</td><td>0.003816</td><td>0.002545</td></tr><tr><td>Flagged fraction</td><td>0.01192</td><td>0.01193</td></tr><tr><td>Flagged by both</td><td>0.003263</td><td>0.003263</td></tr></tbody></table>
+<img src="prediction_errors.png" alt="Building-level prediction errors for the two models">
+<p>The buildings below had the largest increases in contextual MAE relative to the fixed baseline.
+They are candidates for checking schedule changes and seasonal drift. A threshold calibrated only on
+the final quarter of 2016 may transfer unevenly across seasons.</p>
+<table><thead><tr><th>Building</th><th>Site</th><th>Use</th><th>Baseline MAE</th><th>Contextual MAE</th><th>Change</th></tr></thead><tbody><tr><td>Panther_education_Quintin</td><td>Panther</td><td>Education</td><td>0.006424</td><td>0.02155</td><td>0.01512</td></tr><tr><td>Robin_office_Donald</td><td>Robin</td><td>Office</td><td>0.003953</td><td>0.01229</td><td>0.008333</td></tr><tr><td>Gator_assembly_Loyce</td><td>Gator</td><td>Entertainment/public assembly</td><td>0.007383</td><td>0.01153</td><td>0.004151</td></tr><tr><td>Lamb_education_Stefan</td><td>Lamb</td><td>Education</td><td>0.00291</td><td>0.003893</td><td>0.0009825</td></tr><tr><td>Lamb_education_Rick</td><td>Lamb</td><td>Education</td><td>0.003091</td><td>0.004061</td><td>0.0009693</td></tr></tbody></table>
+<h3>Hour-of-week baseline</h3>
+<p>We also tested the proposed baseline. Each building predicts the median for
+the same weekday and hour from January–September 2016. Slots with fewer than
+five usable readings fall back to the building median. The baseline uses the
+same Q4 residual percentile and 2017 evaluation hours as the other models.</p>
+<table><thead><tr><th>Model</th><th>Median MAE (kWh/m²)</th><th>Median alert rate</th></tr></thead><tbody><tr><td>Constant median</td><td>0.003816</td><td>0.01192</td></tr><tr><td>Contextual ridge</td><td>0.002545</td><td>0.01193</td></tr><tr><td>Hour of week</td><td>0.002536</td><td>0.01025</td></tr></tbody></table>
+<p>The contextual model had lower MAE than the hour-of-week baseline in
+35 of 74 buildings. The weekly baseline tests
+how much of the prediction can be explained by a recurring schedule alone.
+Its median MAE was slightly lower than that of contextual ridge. For this
+sample, a weekly schedule is a competitive default; the contextual model
+provides a complementary comparison that adjusts for temperature.</p>
+<h3>Alert burden and calibration</h3>
+<p>The highest contextual alert rate under Q4 calibration was 46.1% for Moose_education_Maria.
+Its highest month was 2017-07, with 83.3% of usable hours flagged.
+As a sensitivity check, we built a second threshold using pooled out-of-fold residuals from all four
+2016 quarters. Each quarter was predicted by a model trained on the other quarters. We kept the
+original 2017 predictions fixed so the comparison isolates the effect of changing the threshold.
+This is retrospective calibration. No 2017 outcomes enter either threshold.</p>
+<p>For this building, the all-quarter threshold flagged 0.1% of 2017 hours.
+Across buildings the median changed from 1.2% to 0.4%. The maximum
+under all-quarter calibration was 28.9%, for Bull_education_Olive. A lower alert rate can reduce review workload,
+but true faults could also be missed. The alternative pools errors from fits that differ from the
+fixed January–September model, so its threshold is an empirical sensitivity check.</p>
+<img src="seasonal_alerts.png" alt="Daily observed electricity, predictions, and thresholds for the most flagged building">
+<p>Using the same sampled hours and a 50% artificial increase, the mean fraction of newly triggered
+alerts fell from 55.1% with Q4 calibration to 43.5% with
+all-quarter calibration. For Moose_education_Maria, it fell from 81.0%
+to 8.5%. At each threshold, an hour already flagged before injection
+does not count as a new detection. These results show a trade-off between review workload and
+sensitivity to artificial spikes. Without confirmed faults, we cannot choose a threshold based on
+real-world detection performance.</p>
+<p>See <a href="monthly_alert_rates.csv">monthly alert rates</a> and
+<a href="calibration_comparison.csv">annual calibration comparison</a>.</p>
+<h3>Investigating the three highest alert rates</h3>
+<p>For each building, the table shows its highest-alert month under Q4 calibration.
+The 2016 and 2017 observed columns compare the same calendar month. All energy
+columns show monthly medians over usable hours. Residuals compare each hour's
+observed and predicted use before taking the median.</p>
+<table><thead><tr><th>Building</th><th>Month</th><th>2017 usable hours</th><th>2016 observed kWh</th><th>2017 observed kWh</th><th>2017 expected kWh</th><th>2017 residual kWh</th><th>Q4 alert rate</th><th>All-quarter alert rate</th></tr></thead><tbody><tr><td>Moose_education_Maria</td><td>07</td><td>743</td><td>567.6</td><td>951.8</td><td>487.7</td><td>465.8</td><td>0.8331</td><td>0</td></tr><tr><td>Bull_education_Olive</td><td>06</td><td>720</td><td>63</td><td>95</td><td>49.05</td><td>40.72</td><td>0.55</td><td>0.5528</td></tr><tr><td>Gator_assembly_Loyce</td><td>07</td><td>744</td><td>25.25</td><td>25.17</td><td>18.39</td><td>6.417</td><td>0.6116</td><td>0.03226</td></tr></tbody></table>
+<img src="high_alert_buildings.png" alt="Monthly use and alert rates for the three most flagged buildings">
+<p>Moose and Bull had substantially higher observed monthly medians than in
+the same month in 2016. Gator had almost the same observed July median in both
+years, but the model predicted a lower median in July 2017. This points to
+underprediction as a plausible contributor at Gator. Bull's June alert rate
+stayed around 55% under both thresholds.</p>
+<p>For deployment, these cases need a review of the meter and building schedule.
+A persistent gap between expected and observed use suggests the threshold is
+responding to a sustained change. The readings alone cannot identify its cause.
+<a href="high_alert_buildings.csv">Full monthly evidence</a>.</p>
+<h3>When the methods disagree</h3>
+<p>One example per alert type is selected by the largest area-normalized exceedance above a
+threshold that triggered an alert. The strongest example in each category comes from
+Fox_utility_Marian.
+These examples illustrate the alert rules. In a baseline-only case the reading exceeds the constant
+cutoff but is within the contextual cutoff. A contextual-only case crosses the contextual
+cutoff even though it is below or equal to the constant cutoff.</p>
+<table><thead><tr><th>Alert type</th><th>Building</th><th>Local timestamp</th><th>Observed</th><th>Baseline expected</th><th>Baseline cutoff</th><th>Contextual expected</th><th>Contextual cutoff</th></tr></thead><tbody><tr><td>Baseline only</td><td>Fox_utility_Marian</td><td>2017-06-21 02:00:00</td><td>1861</td><td>180.4</td><td>1164</td><td>1464</td><td>2072</td></tr><tr><td>Contextual only</td><td>Fox_utility_Marian</td><td>2017-06-24 15:00:00</td><td>1158</td><td>180.4</td><td>1164</td><td>157.5</td><td>765.8</td></tr><tr><td>Both methods</td><td>Fox_utility_Marian</td><td>2017-06-21 23:00:00</td><td>2184</td><td>180.4</td><td>1164</td><td>931.8</td><td>1540</td></tr></tbody></table>
+<img src="alert_cases.png" alt="Observed electricity and alert cutoffs within 24 hours of each example">
+<h3>Artificial spikes and alert burden</h3>
+<p>We added 25%, 50%, or 100% to the same set of up to 200 sampled positive 2017 readings per
+building. Eligible hours were unflagged by both methods at the 99th-percentile threshold and had no
+R spike flag. We reused these hours across calibration percentiles. The table pairs median observed
+alert rates with mean newly triggered detection rates across buildings. An hour already
+flagged at a more permissive threshold does not count as a new detection. Read each detection result alongside its
+alert burden. Observed alert rates measure review workload because the original data have no
+confirmed fault labels. <a href="threshold_sensitivity.csv">Building-level results</a>.</p>
+<table><thead><tr><th>Calibration quantile</th><th>Baseline alert rate</th><th>Contextual alert rate</th><th>Baseline +25%</th><th>Contextual +25%</th><th>Baseline +50%</th><th>Contextual +50%</th><th>Baseline +100%</th><th>Contextual +100%</th></tr></thead><tbody><tr><td>0.98</td><td>0.01951</td><td>0.02184</td><td>0.2043</td><td>0.3123</td><td>0.4255</td><td>0.5855</td><td>0.668</td><td>0.7956</td></tr><tr><td>0.99</td><td>0.01192</td><td>0.01193</td><td>0.1889</td><td>0.2655</td><td>0.4037</td><td>0.5509</td><td>0.6622</td><td>0.7789</td></tr><tr><td>0.995</td><td>0.005973</td><td>0.005726</td><td>0.159</td><td>0.2228</td><td>0.3773</td><td>0.5059</td><td>0.6447</td><td>0.7553</td></tr></tbody></table>
+<h2>4. Conclusions and limitations</h2>
+<p>66 of 68 comparable buildings kept their cluster assignment from
+2016 to 2017. The groups depended most strongly on the weekend-to-weekday consumption ratio,
+so they are best interpreted as profiles of weekly electricity use. The contextual model lowered
+2017 prediction error in 59 of 74 evaluated buildings compared with the
+building median baseline.
+Residual alerts can help prioritize meter and operations review. No verified fault labels are available,
+so observed alerts have unknown precision and synthetic detection rates do not establish real fault recall.</p>
+<p>The site-stratified sample and coverage filters limit generalization. Milestone 1 explored both years
+and applied a pooled coverage screen, so 2017 is a temporal check within the retained cohort.
+The R zero-run cleaning can remove genuine closures and suppress some unusual low usage.
+Weather gaps, missing observations and unobserved occupancy or schedule changes affect the results.
+The anomaly analysis focuses on unusually high individual readings. Clusters and alerts should be
+reviewed with site context before making operational decisions.</p>
+<p>This milestone uses exploratory building-type comparisons and prediction
+diagnostics. Formal hypothesis testing, inferential regression-coefficient
+analysis, and full time-series decomposition remain outside this modeling report.</p>
+<p>Source: Building Data Genome Project 2, Miller et al. (2020),
+<a href="https://doi.org/10.1038/s41597-020-00712-x">doi:10.1038/s41597-020-00712-x</a>.
+Supporting CSVs and execution instructions accompany this report.</p></html>

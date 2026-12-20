@@ -1,0 +1,32 @@
+# Local input exports and large datasets
+/output/
+/data/
+*.parquet
+*.feather
+
+# Python environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Credentials and local configuration
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.*
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
